@@ -39,7 +39,7 @@ jobs:
           python-version: "3.12"
       - name: build the flow, both versions
         run: |
-          pip install pyyaml
+          pip install -r flow/requirements.txt
           python3 flow/build_flow.py --fps 0.25 --out /tmp/cfg-v2.yml
           python3 flow/build_flow.py --version v1 --out /tmp/cfg-v1.yml
           grep -c '@MINIFI_HOME@' /tmp/cfg-v2.yml
@@ -47,6 +47,10 @@ jobs:
         run: |
           python3 flow/build_flow.py --out /tmp/cfg-default.yml
           diff -u conf/config.yml /tmp/cfg-default.yml
+      - name: conf/basic/config.yml is what flow/build_flow.py --basic writes
+        run: |
+          python3 flow/build_flow.py --basic --out /tmp/cfg-basic.yml
+          diff -u conf/basic/config.yml /tmp/cfg-basic.yml
       - name: the sample clip is a 30 s 720p mp4
         run: |
           sudo apt-get update -qq && sudo apt-get install -y -qq ffmpeg >/dev/null

@@ -13,6 +13,10 @@ The paths are written as the tokens @MINIFI_HOME@ and @WORK_DIR@. scripts/run-ag
 them in when it lays the flow over an agent, and flow/efm_flow.py fills them in for the EFM class.
 
     python3 flow/build_flow.py [--version v2] [--fps 1] [--max-seconds 0] [--mask pdr] [--conf 0.35]
+
+--basic writes the other, smaller flow instead: conf/basic/config.yml, a folder of JPEGs through
+GetFile -> DetectObject -> DrawBoundingBox -> PutFile, one model, no video. Its paths are the token
+@DEMO@, which the README's folder-of-images quick start replaces with sed.
 """
 import argparse
 import os
@@ -28,8 +32,70 @@ ap.add_argument("--max-seconds", default="0", help="0 reads the whole clip")
 ap.add_argument("--mask", default="pdr", choices=["none", "pdr"], help="pdr masks the sample clip's burned-in overlay")
 ap.add_argument("--home", default="@MINIFI_HOME@")
 ap.add_argument("--work", default="@WORK_DIR@")
-ap.add_argument("--out", default=os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "conf", "config.yml"))
+ap.add_argument("--basic", action="store_true", help="write conf/basic/config.yml, the folder-of-images flow, and nothing else")
+ap.add_argument("--out", help="default conf/config.yml, or conf/basic/config.yml with --basic")
 a = ap.parse_args()
+ROOT = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "conf")
+if a.out is None:
+    a.out = os.path.join(ROOT, "basic", "config.yml") if a.basic else os.path.join(ROOT, "config.yml")
+
+if a.basic:
+    # The folder-of-images flow. Its ids are fixed, not derived from the names, so the file stays
+    # the same as the one the README's quick start was run from.
+    class Quoted(str):
+        """A string the YAML writer single-quotes."""
+
+    yaml.SafeDumper.add_representer(Quoted, lambda d, v: d.represent_scalar("tag:yaml.org,2002:str", str(v), style="'"))
+    ID = {"get-images": "70dbfbba-2542-5716-bee4-4fdde7be0bf2", "detect": "294f9564-b985-5c58-824b-18548c51a058",
+          "draw": "5d344ba4-201d-5381-b97e-93f171dcf767", "put-annotated": "9da9ed25-5395-55f1-9a8f-2793c9668f04",
+          "put-failed": "04759419-b416-53c1-80a3-886c9c75544b", "yolo": "bcc8b62c-5c1e-5ddb-a517-c6beba413d0e"}
+    CID = ["5f6de6c5-e38e-57d6-98a5-e5033792cdc4", "6b9ec6bc-a756-5f92-a797-74b77f7b18ba",
+           "920e0f39-713c-5e4a-b4cf-a1eee5e1adb9", "cf829fb8-15db-5697-84d3-769a3faea57e",
+           "cd7b311b-6c90-5790-b04d-0674c12e00b9", "3b1f1c43-5c8e-5a0f-9d0e-8a7f6c2b9e14"]
+
+    def bproc(name, cls, props, period, auto):
+        return {"name": name, "id": ID[name], "class": cls, "scheduling strategy": "TIMER_DRIVEN",
+                "scheduling period": period, "auto-terminated relationships list": auto, "Properties": props}
+
+    d = "@DEMO@"
+    bprocs = [
+        bproc("get-images", "GetFile", {
+            "Input Directory": f"{d}/in", "File Filter": Quoted(r".*\.jpg"), "Minimum File Age": "2 sec",
+            "Batch Size": "10", "Recurse Subdirectories": "false"}, "1 sec", []),
+        bproc("detect", "DetectObject", {
+            "Tract model service": "yolo", "Target width": "640", "Target height": "640",
+            "Resize mode": "Letterbox", "Letterbox pad value": "0.447", "Resize filter": "Bilinear",
+            "Color format": "RGB", "Tensor shape format": "CHW",
+            "Mean": "0.0", "Standard Deviation": "255.0", "Pixel divisor": "1.0",
+            "Score output index": "0", "Box output index": "1", "Box format": "Cxcywh",
+            "Score activation": "None", "Confidence Threshold": a.conf, "IoU Threshold": "0.45",
+            "Output attribute name": "detections"}, "0 sec", []),
+        bproc("draw", "DrawBoundingBox", {
+            "Bounding boxes": "${detections}", "Line color": "#76B900", "Line thickness": "3"}, "0 sec", []),
+        bproc("put-annotated", "PutFile", {"Directory": f"{d}/out", "Conflict Resolution Strategy": "replace",
+                                           "Create Missing Directories": "true"}, "0 sec", ["success"]),
+        bproc("put-failed", "PutFile", {"Directory": f"{d}/failed", "Conflict Resolution Strategy": "replace",
+                                        "Create Missing Directories": "true"}, "1 sec", ["success", "failure"]),
+    ]
+    wires = [("get-images", "success", "detect"), ("detect", "success", "draw"), ("draw", "success", "put-annotated"),
+             ("detect", "failure", "put-failed"), ("draw", "failure", "put-failed"), ("put-annotated", "failure", "put-failed")]
+    bconns = [{"name": f"{s}/{r}/{t}", "id": cid, "source id": ID[s], "source relationship names": [r], "destination id": ID[t]}
+              for (s, r, t), cid in zip(wires, CID)]
+    bflow = {
+        "MiNiFi Config Version": 3,
+        "Flow Controller": {"name": "object-detection-basic"},
+        "Processors": bprocs,
+        "Controller Services": [{"name": "yolo", "id": ID["yolo"], "class": "TractModelService",
+                                 "Properties": {"Model File Path": f"{d}/models/{a.model}", "Model format": "Onnx"}}],
+        "Connections": bconns,
+        "Remote Process Groups": [],
+    }
+    os.makedirs(os.path.dirname(os.path.abspath(a.out)), exist_ok=True)
+    with open(a.out, "w") as f:
+        f.write("# Generated by flow/build_flow.py --basic; edit the script, not this file.\n")
+        yaml.safe_dump(bflow, f, sort_keys=False, width=200)
+    print(f"wrote {os.path.normpath(a.out)}: {len(bprocs)} processors, {len(bconns)} connections, model {a.model}")
+    raise SystemExit(0)
 
 HOME, W = a.home, a.work
 NS = uuid.UUID("0b1ec7de-7ec7-4000-8000-00000000d3e0")

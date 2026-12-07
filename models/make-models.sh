@@ -7,11 +7,20 @@
 #
 #   bash models/make-models.sh            # uses ./models/.venv, created on first run
 #   PYTHON=/path/to/python bash models/make-models.sh
-# Needs python 3.10-3.12 with pip, and network access to github.com and places2.csail.mit.edu.
+# Needs python 3.10-3.12 with pip, and network access to github.com, places2.csail.mit.edu, pypi.org
+# and download.pytorch.org. About 3 GB of disk, and about 15 minutes the first time.
+# With PYTHON set, nothing is installed for you: that environment needs models/requirements.txt, and
+# the CPU-only torch index is skipped (on Linux the default torch wheel pulls about 3 GB of CUDA libraries).
 set -euo pipefail
 HERE=$(cd "$(dirname "$0")" && pwd)
 OUT=${MODELS_DIR:-$HERE/build}
 mkdir -p "$OUT"
+# the export needs python 3.10 to 3.12: stop here, before a venv or a download is made
+if ! "${PYTHON:-python3}" -c 'import sys; sys.exit(0 if (3, 10) <= sys.version_info[:2] <= (3, 12) else 1)' 2>/dev/null; then
+  echo "models/make-models.sh needs python 3.10 to 3.12, and ${PYTHON:-python3} is not one (or does not run)." >&2
+  echo "Install one (Ubuntu 24.04's python3 is 3.12) or set PYTHON=/path/to/python3.12." >&2
+  exit 1
+fi
 if [ -z "${PYTHON:-}" ]; then
   if [ ! -x "$HERE/.venv/bin/python" ]; then
     python3 -m venv "$HERE/.venv"
