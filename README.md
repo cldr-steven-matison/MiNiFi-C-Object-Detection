@@ -558,7 +558,16 @@ For your own clip, `--mask none` is the option that turns the sample's HUD mask 
 
 ## NanoStream
 
-[NanoStream](https://github.com/steven-matison/NanoStream) is the companion app, in its own repo. A Jetson Orin Nano with a Hailo-8 plays the same clips at 30 fps with the Hailo's boxes, a health panel and a top band of counters, encodes it with x264 and serves it as RTMP, a browser preview, or a stream on X. It hands the agent one frame every 4 s of picture, 20 s ahead of it, and draws the agent's JSON along the bottom of the picture in step with the playhead. On `main` it links each clip it downloads into `/tmp/minifi-detect/clips/` for the v2 flow at `--fps 0.25`. On its `issue-589-stream` branch it streams the clips instead, and the two meet at three folders on tmpfs under `/dev/shm/minifi-detect/` with the v3 flow: NanoStream's sampler writes `frames/`, the agent writes `meta/` (`video.clip`, `video.t_s`, `detections`, `scene`) and `out/`, and NanoStream prunes the annotated JPEGs from its run. The setup and the run order are in NanoStream's README.
+[NanoStream](https://github.com/steven-matison/NanoStream) is the companion app, in its own repo. A Jetson Orin Nano with a Hailo-8 plays the same clips at 30 fps with the Hailo's boxes, a health panel and a top band of counters, encodes it with x264 and serves it as RTMP, a browser preview, or a stream on X. It hands the agent one frame every 4 s of picture, 20 s ahead of it, and draws the agent's JSON along the bottom of the picture in step with the playhead. It streams the clips off the source and never downloads one, so the agent runs the v3 flow, `conf/config-v3.yml`, and never sees a clip. The two meet at three folders on tmpfs under `/dev/shm/minifi-detect/`: NanoStream's sampler writes `frames/`, the agent writes `meta/` (`video.clip`, `video.t_s`, `detections`, `scene`) and `out/`, and NanoStream prunes the annotated JPEGs from its run. On an EFM class:
+
+```bash
+python3 flow/efm_flow.py clear
+python3 flow/efm_flow.py build --spec conf/config-v3.yml --home <MINIFI_HOME on the agent> --work /dev/shm/minifi-detect
+python3 flow/efm_flow.py validate
+python3 flow/efm_flow.py publish "v3: frames from NanoStream's sampler"
+```
+
+The v2 clip flow and `ExtractVideoFrames` stay the default here, for the sample clip and the bench, and as the example of a MiNiFi C++ Python processor that turns one FlowFile into many. The setup and the run order are in NanoStream's README.
 
 <div align="center">
 <img src="docs/images/nano-stream-top-band.jpg" alt="A NanoStream frame: Hailo-8 boxes on a truck and cars at an intersection, the counter band across the top and the health panel top left" width="860">

@@ -7,6 +7,9 @@ deployer unpacks into <cwd>/nifi-minifi-cpp-2.26.09, so --home is that folder on
 
     export EFM_API=http://<efm-host>:10090/efm/api EFM_CLASS=MiNiFiCppDetect
 
+--spec picks the flow: conf/config.yml (v2, the clip flow, the default) or conf/config-v3.yml (v3, the
+frames NanoStream's sampler writes; with --work /dev/shm/minifi-detect). Every command takes it.
+
     python3 flow/efm_flow.py plan  [--home H]     # write flow/efm-plan.json (positions) for check_layout.py
     python3 flow/efm_flow.py pin                  # pin the class's Designer palette to its agent manifest
     python3 flow/efm_flow.py build [--home H] [--max-seconds N]   # create CS, processors, connections (refuses a non-empty flow)
@@ -258,6 +261,7 @@ def show():
 
 
 def main():
+    global SPEC
     ap = argparse.ArgumentParser()
     ap.add_argument("cmd", choices=["plan", "pin", "build", "clear", "set", "validate", "publish", "show", "export"])
     ap.add_argument("comment", nargs="?", default="frames -> ClassifyImage -> DetectObject -> DrawBoundingBox",
@@ -266,7 +270,9 @@ def main():
     ap.add_argument("--home", default=EFM_HOME, help="MINIFI_HOME on the agent (the deployer's install folder)")
     ap.add_argument("--work", default=WORK_DIR, help="the work folder on the agent: clips/, out/, meta/, fail/")
     ap.add_argument("--max-seconds", type=int, help="override ExtractVideoFrames' Max Seconds (first run: 10)")
+    ap.add_argument("--spec", default=SPEC, help="the flow: conf/config.yml (v2) or conf/config-v3.yml (v3, NanoStream)")
     a = ap.parse_args()
+    SPEC = a.spec
     if a.cmd == "plan":
         plan(a.home, os.path.join(HERE, "efm-plan.json"))
     elif a.cmd == "pin":

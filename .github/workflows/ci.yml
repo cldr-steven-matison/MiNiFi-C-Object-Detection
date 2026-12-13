@@ -51,6 +51,10 @@ jobs:
         run: |
           python3 flow/build_flow.py --basic --out /tmp/cfg-basic.yml
           diff -u conf/basic/config.yml /tmp/cfg-basic.yml
+      - name: conf/config-v3.yml is what flow/build_flow.py --version v3 writes
+        run: |
+          python3 flow/build_flow.py --version v3 --out /tmp/cfg-v3.yml
+          diff -u conf/config-v3.yml /tmp/cfg-v3.yml
       - name: the sample clip is a 30 s 720p mp4
         run: |
           sudo apt-get update -qq && sudo apt-get install -y -qq ffmpeg >/dev/null
