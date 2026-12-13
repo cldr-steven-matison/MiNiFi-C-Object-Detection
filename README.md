@@ -369,6 +369,8 @@ Each frame carries `filename=<clip>__<sample>.jpg`, `video.clip`, `video.frame`,
 
 `flow/build_flow.py --version v1` builds the no-code variant instead: `ExecuteProcess` runs `conf/frames.sh` (ffmpeg at a fixed fps) on a timer and `GetFile` picks up the frames. It's the quickest way to prove the detection components before any Python.
 
+`flow/build_flow.py --version v3` builds the flow NanoStream runs: `GetFile` takes single frames from `<work>/frames/` and deletes them, and `UpdateAttribute` reads `video.clip`, `video.t_s` and `video.frame` back out of the name, `<clip>~<t_s>~<frame>.jpg`. No clip reaches the agent and there is no ExtractVideoFrames: NanoStream's sampler decodes the clip it is streaming, 20 s ahead of the picture, masks the dashcam readout and writes one JPEG every 4 s. Build it with `--work /dev/shm/minifi-detect` so the frames, JSONs and annotated JPEGs stay in RAM. The separator is `~` because 2.26.09's YAML loader rejects an expression holding `'@'` ("Invalid conversion for field") and the attribute comes out empty.
+
 Regenerate the flow after changing a default:
 
 ```bash
@@ -387,7 +389,7 @@ python3 flow/build_flow.py --fps 2 --max-seconds 60 --mask none
 
 ## NanoStream
 
-[NanoStream](https://github.com/steven-matison/NanoStream) is the companion app, in its own repo. A Jetson Orin Nano with a Hailo-8 plays the same clips at 30 fps with the Hailo's boxes, a health panel and a top band of counters, encodes it with x264 and serves it as RTMP, a browser preview, or a stream on X. It hands every clip it fetches to the MiNiFi agent's ListFile folder as a hard link, and draws the agent's JSON along the bottom of the picture in step with the playhead. The two meet at three folders: NanoStream links each clip into `/tmp/minifi-detect/clips/`, reads the agent's JSON from `/tmp/minifi-detect/meta/` (`video.clip`, `video.t_s`, `detections`, `scene`), and prunes the annotated JPEGs the agent writes to `/tmp/minifi-detect/out/` during its run. Run the flow at `--fps 0.25` under NanoStream: a 10 min clip is then 150 frames, which the agent scores before the clip airs. The setup and the run order are in NanoStream's README.
+[NanoStream](https://github.com/steven-matison/NanoStream) is the companion app, in its own repo. A Jetson Orin Nano with a Hailo-8 plays the same clips at 30 fps with the Hailo's boxes, a health panel and a top band of counters, encodes it with x264 and serves it as RTMP, a browser preview, or a stream on X. It hands the agent one frame every 4 s of picture, 20 s ahead of it, and draws the agent's JSON along the bottom of the picture in step with the playhead. On `main` it links each clip it downloads into `/tmp/minifi-detect/clips/` for the v2 flow at `--fps 0.25`. On its `issue-589-stream` branch it streams the clips instead, and the two meet at three folders on tmpfs under `/dev/shm/minifi-detect/` with the v3 flow: NanoStream's sampler writes `frames/`, the agent writes `meta/` (`video.clip`, `video.t_s`, `detections`, `scene`) and `out/`, and NanoStream prunes the annotated JPEGs from its run. The setup and the run order are in NanoStream's README. The setup and the run order are in NanoStream's README.
 
 <div align="center">
 <img src="docs/images/nano-stream-top-band.jpg" alt="A NanoStream frame: Hailo-8 boxes on a truck and cars at an intersection, the counter band across the top and the health panel top left" width="860">

@@ -45,6 +45,8 @@ POS = {
     "fail-extract-frames": (BR, ROW), "fail-classify": (BR, 2 * ROW), "fail-detect": (BR, 3 * ROW),
     "fail-draw": (-2 * BR, 4 * ROW), "fail-put-annotated": (-2 * BR, 5 * ROW),
     "fail-json-name": (2 * BR, 5 * ROW), "fail-put-meta": (2 * BR, 6 * ROW),
+    # v3 (frames from NanoStream's sampler): the same spine with GetFile and the name tagging on top
+    "get-frames": (0, 0), "tag-frame": (0, ROW), "fail-tag-frame": (BR, ROW),
 }
 
 
