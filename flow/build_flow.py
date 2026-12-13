@@ -3,7 +3,10 @@ r"""Write the demo flow as MiNiFi C++ config.yml (conf/config.yml).
 
 v2 (default): ListFile(<work>/clips) -> ExtractVideoFrames (python, conf/ExtractVideoFrames.py)
 v1:           ExecuteProcess(frames.sh) -> GetFile(<work>/in) -> UpdateAttribute(video.clip/frame)
-then, both:
+v3:           GetFile(<work>/frames) -> UpdateAttribute(video.clip/t_s/frame from the name)
+              NanoStream's sampler writes <clip>~<t_s>~<frame>.jpg there, one frame every 4 s of
+              picture, 20 s ahead of it, the readout already masked; no clip reaches the agent
+then, all:
   -> ClassifyImage(TractModelService places, Places365 ResNet18; attribute `scene`, content untouched)
   -> DetectObject(TractModelService yolo, yolov8s) -> DrawBoundingBox -> PutFile(<work>/out)
                                                  \-> AttributesToJSON -> UpdateAttribute(.json) -> PutFile(<work>/meta)
@@ -13,6 +16,7 @@ The paths are written as the tokens @MINIFI_HOME@ and @WORK_DIR@. scripts/run-ag
 them in when it lays the flow over an agent, and flow/efm_flow.py fills them in for the EFM class.
 
     python3 flow/build_flow.py [--version v2] [--fps 1] [--max-seconds 0] [--mask pdr] [--conf 0.35]
+    python3 flow/build_flow.py --version v3          # under NanoStream's sampler, work folder /dev/shm/minifi-detect
 
 --basic writes the other, smaller flow instead: conf/basic/config.yml, a folder of JPEGs through
 GetFile -> DetectObject -> DrawBoundingBox -> PutFile, one model, no video. Its paths are the token
@@ -26,7 +30,7 @@ import yaml
 ap = argparse.ArgumentParser()
 ap.add_argument("--model", default="yolov8s-split-norm.onnx")
 ap.add_argument("--conf", default="0.35", help="DetectObject confidence threshold")
-ap.add_argument("--version", default="v2", choices=["v1", "v2"])
+ap.add_argument("--version", default="v2", choices=["v1", "v2", "v3"])
 ap.add_argument("--fps", default="1", help="frames sampled per second of video (0.25 under NanoStream)")
 ap.add_argument("--max-seconds", default="0", help="0 reads the whole clip")
 ap.add_argument("--mask", default="pdr", choices=["none", "pdr"], help="pdr masks the sample clip's burned-in overlay")
@@ -130,6 +134,20 @@ if a.version == "v1":
         "video.frame": "${filename:substringAfterLast('__'):substringBefore('.')}",
         "mime.type": "image/jpeg"})
     head = "tag-frame"
+elif a.version == "v3":
+    # GetFile takes each frame and deletes it (Keep Source File false); the sampler writes .part and
+    # renames, and the filter matches the whole name, so a half-written JPEG is never picked up.
+    # The separator is ~, not @: 2.26.09's YAML loader rejects an expression holding '@'
+    # ("Invalid conversion for field") and the attribute comes out empty
+    proc("get-frames", "GetFile", {"Input Directory": f"{W}/frames", "File Filter": r".*\.jpg",
+                                   "Keep Source File": "false", "Minimum File Age": "0 sec",
+                                   "Batch Size": "6", "Recurse Subdirectories": "false"}, period="500 ms")
+    proc("tag-frame", "UpdateAttribute", {
+        "video.clip": "${filename:substringBefore('~')}",
+        "video.t_s": "${filename:substringAfter('~'):substringBefore('~')}",
+        "video.frame": "${filename:substringAfterLast('~'):substringBefore('.jpg')}",
+        "mime.type": "image/jpeg"}, period="0 sec")
+    head = "tag-frame"
 else:
     proc("list-clips", "ListFile", {"Input Directory": f"{W}/clips", "File Filter": r".*\.mp4",
                                     "Recurse Subdirectories": "false", "Minimum File Age": "5 sec"}, period="10 sec")
@@ -169,7 +187,7 @@ proc("put-meta", "PutFile", {"Directory": f"{W}/meta", "Conflict Resolution Stra
 # Everything from classify to the last PutFile runs at 0 sec. At the default 1 sec a MiNiFi C++
 # processor takes one FlowFile per trigger, and the whole flow runs at exactly 1 frame/s.
 
-if a.version == "v1":
+if a.version in ("v1", "v3"):
     conn("get-frames", "success", "tag-frame")
 else:
     conn("list-clips", "success", "extract-frames")
@@ -180,7 +198,7 @@ conn("detect", "success", "to-json")
 conn("draw", "success", "put-annotated")
 conn("to-json", "success", "json-name")
 conn("json-name", "success", "put-meta")
-fails = [("extract-frames", "failure")] if a.version == "v2" else []
+fails = {"v1": [], "v2": [("extract-frames", "failure")], "v3": [("tag-frame", "failure")]}[a.version]
 # AttributesToJSON has no failure relationship in 2.26.09; UpdateAttribute has one (EFM validates it).
 for src, rel in fails + [("classify", "failure"), ("detect", "failure"), ("draw", "failure"), ("json-name", "failure"),
                  ("put-annotated", "failure"), ("put-meta", "failure")]:
