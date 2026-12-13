@@ -247,7 +247,7 @@ Everything the agent reads and writes is under one work folder, `/tmp/minifi-det
 
 Nothing in the flow listens on a port.
 
-[NanoStream](https://github.com/steven-matison/NanoStream) is the optional show on top. On a Jetson with a Hailo-8, it plays the same clips at full speed with the Hailo's boxes, and draws the MiNiFi agent's results along the bottom of the picture as a bar that follows the playhead.
+[NanoStream](https://github.com/steven-matison/NanoStream) is the optional show on top. On a Jetson with a Hailo-8, it streams the same clips at full speed with the Hailo's boxes, hands the agent one frame every 4 s of picture through the v3 flow, and draws the agent's results along the bottom of the picture as a bar that follows the playhead.
 
 <div align="center">
 <img src="docs/images/nano-stream-bar.jpg" alt="A NanoStream frame: the dashcam picture with the health panel top left and the MiNiFi bar along the bottom, showing 83 images scored, 1 person, 4 cars, 1 truck and the scene highway at 48 percent" width="860">
@@ -457,8 +457,8 @@ The Orin Nano 8 GB (6 Arm cores, Ubuntu 24.04, python3.12) runs the aarch64 buil
 2. On the Jetson, check `libpython3.12t64` and `python3.12-venv` are installed and `curl $EFM_API/../actuator/health` answers 200.
 3. EFM 2.3.1's C++ deployer ignores `serviceName`, hardcodes `minifi`, and stops if `/usr/local/lib/systemd/system/minifi.service` exists. Move an old unit aside first.
 4. `bash scripts/efm-generate-command.sh linuxaarch64 $USER > deployer-command.json`, and run its command as that user in `~/minifi-cpp-efm`, so the install home matches the published flow's `--home`. If your user isn't `minifi`, build the class flow with `python3 flow/efm_flow.py build --home /home/$USER/minifi-cpp-efm/nifi-minifi-cpp-2.26.09`.
-5. Point `fetch-clips.sh` at the MacBook and watch `logs/minifi-app.log` and `check-run.sh`.
-6. For [NanoStream](#nanostream), the flow has to sample at 0.25 frames per second. Write it before the class flow is built: `python3 flow/build_flow.py --fps 0.25`, then `python3 flow/efm_flow.py build`. On a class flow that's already built, `python3 flow/efm_flow.py set extract-frames "Frames Per Second=0.25"` and `publish`. NanoStream is timed for 0.25 fps, and at any other rate the MiNiFi bar stalls or drifts out of step with the picture.
+5. On its own, point `fetch-clips.sh` at the MacBook and watch `logs/minifi-app.log` and `check-run.sh`.
+6. Under [NanoStream](#nanostream) the class runs v3 instead, and no clip reaches the agent: `python3 flow/efm_flow.py clear`, then `build --spec conf/config-v3.yml --home /home/$USER/minifi-cpp-efm/nifi-minifi-cpp-2.26.09 --work /dev/shm/minifi-detect`, `validate` and `publish`. NanoStream's sampler sets the rate, one frame every 4 s of picture, so there is no Frames Per Second to match.
 
 Run as a non-root user, the deployer starts the agent as a plain background process with no systemd unit, so `minifi.sh start` and `minifi.sh stop` answer "not installed as a service". It doesn't come back after a reboot. Start it detached from the install folder, and stop it with SIGTERM:
 
@@ -468,7 +468,7 @@ setsid nohup ./bin/minifi.sh run > /dev/null 2>&1 < /dev/null &
 kill -TERM "$(pgrep -x minifi)"          # finishes the processor run in progress, then exits
 ```
 
-A stopped agent keeps the FlowFiles still queued in its repositories and works them off first on its next start, including frames from clips you may no longer care about. Under NanoStream that backlog delays the next clip's scores, so drain it before a show (leave the agent running until `meta/` stops growing) or start from empty repositories.
+A stopped agent keeps the FlowFiles still queued in its repositories and works them off first on its next start, including frames from clips you may no longer care about. On the v2 flow that backlog delays the next clip's scores, so drain it before a run (leave the agent running until `meta/` stops growing) or start from empty repositories. Under NanoStream's v3 it is at most a few frames: the sampler keeps no more than 6 waiting.
 
 ## Stop, run again and clean up
 
